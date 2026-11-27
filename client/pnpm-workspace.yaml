@@ -1,0 +1,8 @@
+allowBuilds:
+  esbuild: false
+minimumReleaseAgeExclude:
+  - react-router-dom@7.18.7
+  - react-router@7.18.7
+  - '@types/node@26.6.9'
+  - '@uiw/codemirror-extensions-basic-setup@4.25.13'
+  - '@uiw/react-codemirror@4.25.13'

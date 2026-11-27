@@ -1,0 +1,357 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  email        String   @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime @default(now())
+  role         String   @default("user") // user | admin
+  username     String? // optional login name (used by admins); not unique-indexed because Mongo treats missing as duplicate
+  disabled     Boolean  @default(false)
+  totpSecret   String?
+  totpEnabled  Boolean  @default(false)
+  totpLastStep Int?
+  lastLoginAt  DateTime?
+  emailVerifiedAt DateTime?
+  consentAt    DateTime?
+  consentVersion String?
+  failedLogins Int      @default(0)
+  lockedUntil  DateTime?
+  backupCodes  String[] // sha256 hashes of unused one-time admin backup codes
+  timezone     String?
+  streakFreezes String[] // YYYY-MM-DD dates protected by a monthly streak freeze
+  plan         String   @default("free") // free | pro
+  planExpiresAt DateTime?
+
+  profile   Profile?
+  tracks    UserTrack[]
+  roadmaps  Roadmap[]
+  gymPlans  GymPlan[]
+  dietPlans DietPlan[]
+  schedules Schedule[]
+  logs      LogEntry[]
+}
+
+// Collected right after first login (onboarding)
+model Profile {
+  id             String  @id @default(auto()) @map("_id") @db.ObjectId
+  userId         String  @unique @db.ObjectId
+  user           User    @relation(fields: [userId], references: [id])
+  age            Int?
+  heightCm       Float?
+  weightKg       Float?
+  gender         String?
+  dietType       String? // veg | non-veg | egg
+  gymGoal        String? // gain | lose | maintain
+  gymExperience  String? // beginner | intermediate | advanced
+  equipment      String? // home | office-gym | full-gym
+  workStart      String? // "11:00"
+  workEnd        String? // "19:00"
+  wakeTime       String?
+  sleepTime      String?
+  hoursBusiness  Float?
+  hoursStudy     Float?
+  targetPackage  String? // e.g. "20 LPA"
+  // mental health baseline
+  stressLevel    Int? // 1-10
+  sleepQuality   Int? // 1-10
+  moodBaseline   Int? // 1-10
+  mentalGoals    String[]
+  onboarded      Boolean @default(false)
+  updatedAt      DateTime @updatedAt
+}
+
+// Selectable departments: full-stack, data-engineering, data-science ...
+model Track {
+  id    String      @id @default(auto()) @map("_id") @db.ObjectId
+  slug  String      @unique
+  name  String
+  users UserTrack[]
+}
+
+model UserTrack {
+  id      String @id @default(auto()) @map("_id") @db.ObjectId
+  userId  String @db.ObjectId
+  trackId String @db.ObjectId
+  user    User   @relation(fields: [userId], references: [id])
+  track   Track  @relation(fields: [trackId], references: [id])
+
+  @@unique([userId, trackId])
+}
+
+model Roadmap {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId        String   @db.ObjectId
+  user          User     @relation(fields: [userId], references: [id])
+  trackSlug     String
+  targetPackage String
+  hoursPerWeek  Float
+  summary       String?
+  checklist     String[]
+  createdAt     DateTime @default(now())
+  phases        Phase[]
+
+  @@index([userId])
+}
+
+model Phase {
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  roadmapId   String  @db.ObjectId
+  roadmap     Roadmap @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  order       Int
+  title       String
+  goal        String
+  milestone   String?
+  topics      Topic[]
+
+  @@index([roadmapId])
+}
+
+model Topic {
+  id        String     @id @default(auto()) @map("_id") @db.ObjectId
+  phaseId   String     @db.ObjectId
+  phase     Phase      @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  order     Int
+  weeks     String?
+  title     String
+  details   String?
+  resources String[]
+  status    String     @default("not_started") // not_started | in_progress | done
+  completedAt DateTime?
+  questions Question[]
+
+  @@index([phaseId])
+}
+
+model Question {
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  topicId  String @db.ObjectId
+  topic    Topic  @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  type     String // quiz | interview
+  question String
+  answer   String
+  options  String[]
+
+  @@index([topicId])
+}
+
+model GymPlan {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  goal      String
+  notes     String?
+  days      Json // [{day, focus, warmup, exercises:[{name,sets,reps,notes}]}]
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([userId, active])
+}
+
+model DietPlan {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  kcalTarget Int
+  proteinG  Int?
+  meals     Json // [{time, name, items, kcal}]
+  rules     String[]
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Schedule {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  weekday   Json // [{time, activity, track}] for Mon-Fri
+  weekend   Json
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+// Daily tracking: weight, meals eaten, gym done, habits, mood, journal
+model LogEntry {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  user      User     @relation(fields: [userId], references: [id])
+  date      String // YYYY-MM-DD
+  weightKg  Float?
+  mood      Int?
+  sleepHours Float?
+  gymDone   Boolean  @default(false)
+  mealsDone String[]
+  habits    String[]
+  journal   String?
+  waistCm   Float?
+  chestCm   Float?
+  armCm     Float?
+
+  @@unique([userId, date])
+}
+
+// Per-user daily AI call counter (cost control)
+model AiUsage {
+  id     String @id @default(auto()) @map("_id") @db.ObjectId
+  userId String @db.ObjectId
+  date   String
+  count  Int    @default(0)
+  tokens Int    @default(0)
+
+  @@unique([userId, date])
+}
+
+// Quiz answers, used to find weak topics
+model Attempt {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String   @db.ObjectId
+  questionId String   @db.ObjectId
+  topicId    String   @db.ObjectId
+  correct    Boolean
+  createdAt  DateTime @default(now())
+
+  @@index([userId, topicId])
+}
+
+// Weekly review (stats + AI coaching note)
+model Review {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  weekStart String
+  stats     Json
+  summary   String
+  createdAt DateTime @default(now())
+
+  @@unique([userId, weekStart])
+}
+
+// RAG knowledge base: curated syllabus / guideline chunks retrieved per request instead of long prompts
+model KnowledgeChunk {
+  id    String   @id @default(auto()) @map("_id") @db.ObjectId
+  kind  String // roadmap | gym | diet | schedule | interview
+  track String? // track slug when relevant
+  tags  String[]
+  title String
+  text  String
+}
+
+// Shared Q&A cache so the same topic is generated once for all users
+model QaBank {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  key       String   @unique
+  questions Json
+  createdAt DateTime @default(now())
+}
+
+// Admin action trail
+model AuditLog {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  adminId   String   @db.ObjectId
+  action    String
+  target    String?
+  createdAt DateTime @default(now())
+}
+
+// One-time email tokens: verify-email and reset-password (only the hash is stored)
+model AuthToken {
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String    @db.ObjectId
+  type      String // verify-email | reset-password
+  hash      String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+}
+
+// Rotating refresh tokens kept in an httpOnly cookie (only the hash is stored)
+model RefreshToken {
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String    @db.ObjectId
+  hash      String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  ip        String?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Thumbs up/down on generated content, used to improve prompts and curated material
+model Feedback {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  kind      String // roadmap | gym | diet | schedule | qa
+  refId     String   @default("")
+  rating    Int // 1 or -1
+  comment   String?
+  createdAt DateTime @default(now())
+
+  @@unique([userId, kind, refId])
+  @@index([kind, createdAt])
+}
+
+// Long-running generation (roadmaps) runs as a job the client polls
+model Job {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  type      String
+  status    String   @default("queued") // queued | running | done | failed
+  progress  Int      @default(0)
+  step      String?
+  result    Json?
+  error     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+// Saved code from the playground; shareId is always set so the unique index is safe on MongoDB
+model Snippet {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  title     String
+  lang      String
+  code      String
+  shareId   String   @unique
+  shared    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// Web Push (VAPID) subscriptions for server-triggered schedule reminders
+model PushSubscription {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @db.ObjectId
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// Saved ATS resume builder draft + AI-generated resume
+model Resume {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId    String   @unique @db.ObjectId
+  template  String   @default("classic-ats") // classic-ats | modern-tech | minimal-exec
+  trackSlug String?
+  input     Json
+  generated Json?
+  atsScore  Int?
+  updatedAt DateTime @updatedAt
+}

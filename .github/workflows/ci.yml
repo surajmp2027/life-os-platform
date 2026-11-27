@@ -1,0 +1,21 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Server
+        working-directory: server
+        run: |
+          npm ci
+          DATABASE_URL="mongodb://localhost/ci" npx prisma generate
+          npx tsc --noEmit
+          npm test
+      - name: Client
+        working-directory: client
+        run: |
+          npm ci
+          npm run build
